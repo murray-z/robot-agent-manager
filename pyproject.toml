@@ -1,0 +1,26 @@
+[project]
+name = "robot-agent-manager"
+version = "1.0.0"
+description = "机器人云端大脑：对话、Agent 路由、任务编排与记忆"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.8",
+    "PyYAML>=6.0",
+    "httpx>=0.27",
+    "websockets>=12",
+    "aiosqlite>=0.20",
+    "openai>=1.40",
+    "watchdog>=4.0",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+chroma = ["chromadb>=0.5"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

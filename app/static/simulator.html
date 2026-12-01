@@ -1,0 +1,829 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>机器人模拟端 · 云端大脑</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #263041; --text: #d7dde6;
+    --muted: #8b98a8; --accent: #4c8dff; --ok: #3fb950; --warn: #d29922; --err: #f85149;
+    --chat: #4c8dff; --task: #d29922; --tool: #3fb950; --memory: #bc8cff; --status: #39c5cf;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px;
+    border-bottom: 1px solid var(--border); background: #10151c; position: sticky; top: 0; z-index: 9; }
+  header h1 { font-size: 15px; margin: 0 6px 0 0; font-weight: 600; white-space: nowrap; }
+  header .spacer { flex: 1; }
+  input, button, textarea, select { background: #0f141b; color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 7px; font: inherit; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.ghost { background: transparent; }
+  a { color: var(--accent); text-decoration: none; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px;
+    border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+  .badge.ok { color: var(--ok); border-color: #1f4526; }
+  .badge.err { color: var(--err); border-color: #5a2320; }
+  .badge.warn { color: var(--warn); border-color: #4d3a12; }
+  .layout { display: grid; grid-template-columns: 1.05fr 1fr; gap: 12px; padding: 12px; align-items: start; }
+  @media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+  .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .panel h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600;
+    display: flex; align-items: center; gap: 8px; }
+  .panel h2 .spacer { flex: 1; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .chat-log { height: 330px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
+  .msg { max-width: 92%; padding: 7px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: #1b3a6b; }
+  .msg.bot { align-self: flex-start; background: #1d2530; border-left: 2px solid var(--chat); }
+  .msg .meta { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
+  .msg.tool, .msg.event { align-self: flex-start; background: #161a20; border-left: 2px dashed var(--muted); color: var(--muted); }
+  .history { max-height: 360px; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+  .hitem { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; background: #11161d; font-size: 12px; white-space: pre-wrap; word-break: break-word; }
+  .hitem .head { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 11px; margin-bottom: 4px; flex-wrap: wrap; }
+  .hitem .tag { padding: 0 5px; border-radius: 4px; background: #1d2530; }
+  .hitem .tag.user { color: #8ee6a8; }
+  .hitem .tag.assistant { color: #9fb3c8; }
+  .hitem .tag.tool { color: #7cc4ff; }
+  .hitem .tag.event { color: #ffcc66; }
+  .chat-input { display: flex; gap: 8px; margin-top: 8px; }
+  .chat-input input { flex: 1; }
+  .timeline { height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .run { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px;
+    background: #0f141b; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
+  .run .time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .run .ids { color: var(--muted); font-size: 11px; }
+  .chip { padding: 1px 7px; border-radius: 6px; font-size: 11px; border: 1px solid var(--border); }
+  .chip.chat { color: var(--chat); border-color: #234a86; }
+  .chip.status { color: var(--status); border-color: #1d5155; }
+  .chip.tool { color: var(--tool); border-color: #1f4526; }
+  .chip.memory { color: var(--memory); border-color: #4b3570; }
+  .chip.task { color: var(--task); border-color: #4d3a12; }
+  .chip.taskctl { color: var(--muted); }
+  .chip.system { color: var(--err); border-color: #5a2320; }
+  .task { background: #0f141b; border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 8px;
+    transition: opacity .25s ease; }
+  .task.done { border-color: #1f4526; }
+  .step.terminal { opacity: .78; }
+  .task-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+  .task-head b { font-size: 12px; }
+  .task-head .spacer { flex: 1; }
+  .step { display: grid; grid-template-columns: 26px 1fr 300px; gap: 6px; align-items: center;
+    padding: 6px 0; border-top: 1px dashed var(--border); font-size: 12px; }
+  .step:first-child { border-top: none; }
+  .step .seq { color: var(--muted); text-align: center; }
+  .step .desc { min-width: 0; }
+  .step .desc .intent { font-weight: 600; }
+  .step .desc .slots { color: var(--muted); font-size: 11px; word-break: break-all; }
+  .step .ops { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+  .step .ops input { width: 56px; padding: 3px 5px; }
+  .step .ops input.info { width: 90px; }
+  .step .ops select { padding: 3px 5px; }
+  .rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+  .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .field input, .field select { width: 100%; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+  .toggle { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; }
+  .toggle input { accent-color: var(--accent); }
+  .log { height: 240px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .log-line { display: flex; gap: 6px; padding: 2px 0; border-bottom: 1px dashed #1c2430; align-items: baseline; }
+  .log-line .dir { width: 14px; text-align: center; }
+  .log-line .dir.up { color: var(--accent); }
+  .log-line .dir.down { color: var(--ok); }
+  .log-line .dir.obs { color: var(--memory); }
+  .log-line details { flex: 1; min-width: 0; }
+  .log-line summary { cursor: pointer; color: var(--muted); }
+  .log-line pre { margin: 3px 0 6px; white-space: pre-wrap; word-break: break-all; color: var(--text); }
+  .stat { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+  .stat b { color: var(--text); font-weight: 600; }
+  .empty { color: var(--muted); font-size: 12px; padding: 6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>机器人模拟端</h1>
+  <span id="connState" class="badge">未连接</span>
+  <input id="wsUrl" size="26" title="机器人 WSS 地址" />
+  <input id="robotId" size="9" title="robot_id" value="robot-001" />
+  <input id="robotType" size="10" title="robot_type" value="wheeled_v1" />
+  <input id="userId" size="9" title="user_id" value="user-001" />
+  <input id="robotToken" size="14" title="设备密钥 ROBOT_TOKEN" value="robot-dev-token" />
+  <input id="adminToken" size="14" title="ADMIN_TOKEN，用于观察 Agent 过程" value="admin-dev-token" />
+  <button id="connectBtn" class="primary">连接</button>
+  <button id="disconnectBtn" class="ghost" disabled>断开</button>
+  <span class="spacer"></span>
+  <a href="/" target="_blank">调试台</a>
+</header>
+
+<div class="layout">
+  <div class="col">
+    <section class="panel">
+      <h2>对话<span class="spacer"></span><span class="hint" id="sessionInfo">session -</span></h2>
+      <div class="chat-log" id="chatLog">
+        <div class="empty">连接后可以在这里输入问题，回复会流式展示。</div>
+      </div>
+      <div class="chat-input">
+        <input id="chatInput" placeholder="例如：前进2米，左转90度 / 电量还剩多少 / 北京天气" disabled />
+        <button id="sendBtn" class="primary" disabled>发送</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>对话历史（持久化）<span class="spacer"></span>
+        <label class="toggle"><input type="checkbox" id="autoHistory" checked />自动刷新</label>
+        <button id="refreshHistory" class="ghost">刷新</button>
+      </h2>
+      <div class="history" id="historyList">
+        <div class="empty">连接后自动加载当前会话的完整消息，包含 tool_call 与 ROBOT_EVENT。</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Agent 运行过程<span class="spacer"></span>
+        <span class="badge" id="obsState">观察通道未连接</span></h2>
+      <div class="timeline" id="timeline">
+        <div class="empty">需要 ADMIN_TOKEN 连接观察通道，才能看到路由、Agent、耗时与任务状态。</div>
+      </div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="panel">
+      <h2>任务与步骤上报<span class="spacer"></span>
+        <label class="toggle"><input type="checkbox" id="autoClear" checked />完成后自动清除</label>
+        <label class="toggle"><input type="checkbox" id="autoAck" checked />自动 ack</label>
+      </h2>
+      <div id="taskList"><div class="empty">下发任务后，这里会出现步骤与手动上报按钮。</div></div>
+    </section>
+
+    <section class="panel">
+      <h2>本体资源上报</h2>
+      <div class="rows">
+        <label class="field">电量 %<input id="hpBattery" type="number" min="0" max="100" value="92" /></label>
+        <label class="field">是否充电
+          <select id="hpCharging"><option value="false">否</option><option value="true">是</option></select>
+        </label>
+        <label class="field">电压 V<input id="hpVoltage" type="number" step="0.1" value="24.1" /></label>
+        <label class="field">整体健康
+          <select id="hpHealth"><option value="ok">ok</option><option value="degraded">degraded</option><option value="error">error</option></select>
+        </label>
+        <label class="field">组件名<input id="hpCompName" value="lidar" /></label>
+        <label class="field">组件状态
+          <select id="hpCompStatus"><option value="ok">ok</option><option value="degraded">degraded</option><option value="error">error</option></select>
+        </label>
+        <label class="field">组件说明<input id="hpCompDetail" placeholder="可选" /></label>
+        <label class="field">故障码<input id="hpErrCode" placeholder="如 E102" /></label>
+        <label class="field">故障说明<input id="hpErrMsg" placeholder="可选" /></label>
+        <label class="field">磁盘 MB<input id="hpDisk" type="number" value="4096" /></label>
+        <label class="field">CPU 温度<input id="hpTemp" type="number" step="0.1" value="45" /></label>
+      </div>
+      <div class="actions">
+        <button id="sendHealthBtn" class="primary" disabled>发送健康上报</button>
+        <label class="toggle"><input type="checkbox" id="autoHealth" />每 <input id="healthInterval" type="number" min="5" value="60" style="width:58px" /> 秒自动上报</label>
+      </div>
+      <div class="rows" style="margin-top:12px">
+        <label class="field">x<input id="stX" type="number" step="0.1" value="0" /></label>
+        <label class="field">y<input id="stY" type="number" step="0.1" value="0" /></label>
+        <label class="field">yaw<input id="stYaw" type="number" step="0.1" value="0" /></label>
+        <label class="field">运动状态
+          <select id="stState"><option>idle</option><option>executing</option><option>paused</option><option>error</option></select>
+        </label>
+      </div>
+      <div class="actions">
+        <button id="sendStateBtn" disabled>发送位姿状态</button>
+        <label class="toggle"><input type="checkbox" id="autoState" checked />每 5 秒自动上报位姿</label>
+        <label class="toggle"><input type="checkbox" id="autoHeartbeat" checked />自动心跳</label>
+      </div>
+      <div class="stat" style="margin-top:10px">
+        <span>云端最近健康：<b id="lastHealth">-</b></span>
+        <span>云端最近位姿：<b id="lastState">-</b></span>
+        <span>最后心跳：<b id="lastHeartbeat">-</b></span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>消息日志<span class="spacer"></span><button id="clearLog" class="ghost">清空</button></h2>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const now = () => Date.now();
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2));
+const fmtTime = (ms) => new Date(ms || now()).toLocaleTimeString("zh-CN", { hour12: false });
+
+const state = {
+  robotWs: null, obsWs: null, connected: false, sessionId: null,
+  tasks: new Map(), stepSeq: new Map(), chatTurns: new Map(),
+  heartbeatTimer: null, stateTimer: null, healthTimer: null,
+  obsReady: false, autoRunning: false,
+};
+
+function envelope(kind, type, data) {
+  return { version: "1.0", kind, type, msg_id: uid(), ts: now(), data };
+}
+
+function wsBase() {
+  const raw = $("wsUrl").value.trim();
+  if (raw) return raw.replace(/\/ws\/robot\/?$/, "").replace(/\/$/, "");
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}`;
+}
+
+function robotUrl() {
+  const raw = $("wsUrl").value.trim();
+  return raw || `${wsBase()}/ws/robot`;
+}
+
+function setConn(ok, text) {
+  state.connected = ok;
+  const el = $("connState");
+  el.textContent = text;
+  el.className = "badge " + (ok ? "ok" : "err");
+  $("connectBtn").disabled = ok;
+  $("disconnectBtn").disabled = !ok;
+  $("chatInput").disabled = !ok;
+  $("sendBtn").disabled = !ok;
+  $("sendHealthBtn").disabled = !ok;
+  $("sendStateBtn").disabled = !ok;
+}
+
+function log(dir, type, data) {
+  const box = $("log");
+  const line = document.createElement("div");
+  line.className = "log-line";
+  const sym = dir === "up" ? "↑" : dir === "down" ? "↓" : "◆";
+  line.innerHTML = `<span class="dir ${dir}">${sym}</span><span class="badge">${type || "-"}</span>`;
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = typeof data === "string" ? data.slice(0, 60) : "data";
+  const pre = document.createElement("pre");
+  pre.textContent = typeof data === "string" ? data : JSON.stringify(data, null, 2);
+  details.appendChild(summary);
+  details.appendChild(pre);
+  line.appendChild(details);
+  box.appendChild(line);
+  while (box.children.length > 300) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function send(kind, type, data) {
+  if (!state.robotWs || state.robotWs.readyState !== WebSocket.OPEN) return false;
+  const payload = envelope(kind, type, data);
+  state.robotWs.send(JSON.stringify(payload));
+  log("up", type, payload);
+  return true;
+}
+
+// ---------------- 对话 ----------------
+function addBubble(role, text, meta) {
+  const empty = $("chatLog").querySelector(".empty");
+  if (empty) empty.remove();
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.textContent = text;
+  if (meta) {
+    const m = document.createElement("span");
+    m.className = "meta";
+    m.textContent = meta;
+    el.appendChild(m);
+  }
+  $("chatLog").appendChild(el);
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  return el;
+}
+
+function onChatDelta(data, turnId) {
+  let el = state.chatTurns.get(turnId);
+  if (!el) {
+    el = addBubble("bot", "", "");
+    state.chatTurns.set(turnId, el);
+  }
+  el.textContent += data.delta || "";
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+}
+
+function onChatEnd(data, turnId) {
+  let el = state.chatTurns.get(turnId);
+  if (!el) {
+    el = addBubble("bot", "", "");
+    state.chatTurns.set(turnId, el);
+  }
+  if (data.content) el.textContent = data.content;
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  const sources = data.sources || [];
+  meta.textContent = `turn ${turnId || "-"} · ${sources.length ? "来源 " + sources.length + " 条" : "无外部来源"}`;
+  el.appendChild(meta);
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+  autoRefreshHistory();
+}
+
+// ---------------- 对话历史 ----------------
+function fmtHistoryTime(ts) {
+  if (!ts) return "-";
+  return new Date(ts * 1000).toLocaleTimeString("zh-CN", { hour12: false });
+}
+
+function renderHistory(items) {
+  const box = $("historyList");
+  if (!items.length) {
+    box.innerHTML = `<div class="empty">当前会话暂无消息。</div>`;
+    return;
+  }
+  box.innerHTML = items.map((m) => {
+    const source = m.source || "chat";
+    const sourceClass = source === "robot_event" ? "event"
+      : (source === "tool_call" || source === "tool_result") ? "tool" : "";
+    let content = m.content || "";
+    if (m.tool_calls && m.tool_calls.length) {
+      const call = m.tool_calls[0];
+      content = `tool_call: ${call.function?.name || m.tool_name || ""}\n${call.function?.arguments || ""}`;
+    }
+    return `<div class="hitem">
+      <div class="head">
+        <span class="tag ${escapeHtml(m.role)}">${escapeHtml(m.role)}</span>
+        <span class="tag ${sourceClass}">${escapeHtml(source)}</span>
+        ${m.agent ? `<span>${escapeHtml(m.agent)}</span>` : ""}
+        ${m.tool_name ? `<span>${escapeHtml(m.tool_name)}</span>` : ""}
+        <span class="spacer"></span><span>${fmtHistoryTime(m.created_at)}</span>
+      </div>
+      <div>${escapeHtml(content)}</div>
+    </div>`;
+  }).join("");
+}
+
+async function loadHistory() {
+  if (!state.sessionId) return;
+  const token = $("adminToken").value.trim();
+  if (!token) return;
+  try {
+    const res = await fetch(
+      `${location.origin}/sessions/${encodeURIComponent(state.sessionId)}/messages?limit=200`,
+      { headers: { "X-Admin-Token": token } }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    renderHistory(data.items || []);
+  } catch (err) {
+    $("historyList").innerHTML = `<div class="empty">加载历史失败：${escapeHtml(String(err))}</div>`;
+  }
+}
+
+function autoRefreshHistory() {
+  if ($("autoHistory").checked) loadHistory();
+}
+
+// ---------------- 观察通道 ----------------
+function agentClass(name) {
+  const map = { chat: "chat", status: "status", memory: "memory", task: "taskctl", taskctl: "taskctl" };
+  return map[name] || (["weather", "news", "stock"].includes(name) ? "tool" : "task");
+}
+
+function addRun(ev) {
+  const box = $("timeline");
+  const empty = box.querySelector(".empty");
+  if (empty) empty.remove();
+  const d = ev.data || {};
+  const el = document.createElement("div");
+  el.className = "run";
+  const err = d.error ? `<span class="badge err">${escapeHtml(d.error)}</span>` : `<span class="badge ok">${d.status || "ok"}</span>`;
+  el.innerHTML =
+    `<span class="time">${fmtTime(ev.ts)}</span>` +
+    `<span class="chip ${agentClass(d.agent)}">${escapeHtml(d.agent || "-")}</span>` +
+    `<span>${escapeHtml(d.output_kind || "-")}</span>` +
+    `<span class="badge">${d.latency_ms ?? "-"}ms</span>` + err +
+    `<span class="ids">turn ${escapeHtml((d.trace_id || "").slice(-8))} · unit ${d.unit_seq ?? "-"}</span>`;
+  box.appendChild(el);
+  while (box.children.length > 200) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function connectObserver() {
+  const url = `${wsBase()}/ws/observer?token=${encodeURIComponent($("adminToken").value.trim())}`;
+  try {
+    const ws = new WebSocket(url);
+    state.obsWs = ws;
+    ws.onopen = () => {
+      state.obsReady = true;
+      $("obsState").textContent = "观察通道已连接";
+      $("obsState").className = "badge ok";
+    };
+    ws.onclose = () => {
+      state.obsReady = false;
+      $("obsState").textContent = "观察通道未连接";
+      $("obsState").className = "badge err";
+    };
+    ws.onmessage = (event) => {
+      let ev;
+      try { ev = JSON.parse(event.data); } catch { return; }
+      if (ev.event === "ping") return;
+      const d = ev.data || {};
+      const mine = d.robot_id === $("robotId").value.trim() ||
+        (state.sessionId && d.session_id === state.sessionId);
+      if (ev.event === "agent_run") {
+        if (!state.sessionId || d.session_id === state.sessionId) addRun(ev);
+      } else if (ev.event === "task_update") {
+        if (d.robot_id === $("robotId").value.trim()) updateTask(d);
+      } else if (ev.event === "robot_health") {
+        if (d.robot_id === $("robotId").value.trim()) {
+          $("lastHealth").textContent =
+            `${d.battery?.percent ?? "-"}% / ${d.health || "-"}${d.errors?.length ? " / 故障 " + d.errors.length : ""}`;
+        }
+      } else if (ev.event === "robot_state") {
+        if (d.robot_id === $("robotId").value.trim()) {
+          $("lastState").textContent = `${d.state || "-"} · (${d.pose?.x ?? 0}, ${d.pose?.y ?? 0})`;
+        }
+      } else if (ev.event === "profile_change") {
+        log("obs", "profile_change", d);
+      } else if (ev.event === "tool_call" && mine) {
+        addBubble("tool", `调用 ${d.name}\n${JSON.stringify(d.arguments || {})}`, `turn ${d.turn_id || "-"}`);
+      } else if (ev.event === "tool_result" && mine) {
+        addBubble("tool", `工具返回：${d.message || ""}${d.task_id ? "\n" + d.task_id : ""}`, "ROBOT_CONTROL");
+        autoRefreshHistory();
+      } else if (ev.event === "robot_event" && mine) {
+        addBubble("event", d.content || "", `turn ${d.turn_id || "-"}`);
+        autoRefreshHistory();
+      } else if (ev.event === "connection" && mine) {
+        log("obs", "connection", d);
+      }
+    };
+  } catch (err) {
+    log("obs", "observer_error", String(err));
+  }
+}
+
+// ---------------- 任务 ----------------
+const TERMINAL_STEPS = new Set(["success", "failed", "cancelled", "timeout"]);
+const DONE_TASKS = new Set(["success", "cancelled"]);
+
+function taskSteps(task) {
+  return task.steps || task.task?.steps || [];
+}
+
+function updateTask(task) {
+  const id = task.task_id || task.id;
+  if (!id) return;
+  const existing = state.tasks.get(id);
+  if (existing) {
+    Object.assign(existing, task);
+    if (existing.el) paintTask(existing);
+  } else {
+    state.tasks.set(id, task);
+    renderTask(task);
+  }
+}
+
+function renderTask(task) {
+  const id = task.task_id;
+  const box = $("taskList");
+  const empty = box.querySelector(".empty");
+  if (empty) empty.remove();
+  const el = document.createElement("div");
+  el.className = "task";
+  el.dataset.task = id;
+  task.el = el;
+  box.prepend(el);
+  paintTask(task);
+}
+
+function paintTask(task) {
+  const el = task.el;
+  if (!el) return;
+  const steps = taskSteps(task);
+  const head = `
+    <div class="task-head">
+      <b>${escapeHtml(task.task_id)}</b>
+      <span class="badge">${escapeHtml(task.mode || "serial")}</span>
+      <span class="badge" data-role="task-status">${escapeHtml(task.status || "created")}</span>
+      <span class="spacer"></span>
+      <button data-act="auto" class="ghost">自动跑完</button>
+      <button data-act="close" class="ghost" title="移除任务">×</button>
+    </div>`;
+  const rows = steps.map((step, index) => {
+    const sid = step.step_id;
+    const intent = step.intent || step.action || "-";
+    const slots = step.slots ? JSON.stringify(step.slots) : "";
+    const current = step.status || "pending";
+    const terminal = TERMINAL_STEPS.has(current);
+    const ops = terminal
+      ? `<span class="badge ${current === "success" ? "ok" : "err"}">${
+          current === "success" ? "已上报完成" : "已结束：" + current
+        }</span>`
+      : `
+          <input class="prog" type="number" min="0" max="1" step="0.1" value="${step.progress ?? 0}" title="progress" />
+          <input class="info" placeholder="info" value="${escapeAttr(step.info || "")}" />
+          <select class="status">
+            <option>running</option><option>success</option><option>failed</option>
+            <option>timeout</option><option>paused</option><option>cancelled</option>
+          </select>
+          <button data-act="report">上报</button>`;
+    return `
+      <div class="step ${terminal ? "terminal" : ""}" data-step="${escapeHtml(sid)}">
+        <span class="seq">${step.seq || index + 1}</span>
+        <div class="desc">
+          <span class="intent">${escapeHtml(intent)}</span>
+          <span class="badge" data-role="step-status">${escapeHtml(current)}</span>
+          <div class="slots">${escapeHtml(slots)}</div>
+        </div>
+        <div class="ops">${ops}</div>
+      </div>`;
+  }).join("");
+  el.innerHTML = head + `<div class="steps">${rows || '<div class="empty">无步骤</div>'}</div>`;
+  el.querySelector('[data-act="auto"]').onclick = () => autoRunTask(task);
+  el.querySelector('[data-act="close"]').onclick = () => removeTask(task);
+  el.querySelectorAll('[data-act="report"]').forEach((btn) => {
+    btn.onclick = () => reportStep(task, btn.closest(".step"));
+  });
+  if (DONE_TASKS.has(task.status)) {
+    el.classList.add("done");
+    scheduleRemove(task);
+  }
+}
+
+function scheduleRemove(task) {
+  if (!DONE_TASKS.has(task.status) || !$("autoClear").checked || task.removeTimer) return;
+  task.removeTimer = setTimeout(() => removeTask(task), 2500);
+}
+
+function removeTask(task) {
+  if (task.removeTimer) {
+    clearTimeout(task.removeTimer);
+    task.removeTimer = null;
+  }
+  const el = task.el;
+  if (!el) return;
+  el.style.opacity = "0";
+  setTimeout(() => {
+    el.remove();
+    state.tasks.delete(task.task_id);
+  }, 250);
+}
+
+function escapeAttr(text) {
+  return String(text).replace(/"/g, "&quot;");
+}
+
+function nextSeq(taskId, stepId) {
+  const key = `${taskId}:${stepId}`;
+  const seq = (state.stepSeq.get(key) || 0) + 1;
+  state.stepSeq.set(key, seq);
+  return seq;
+}
+
+function reportStep(task, row, statusOverride, progressOverride, infoOverride) {
+  const stepId = row.dataset.step;
+  const status = statusOverride || row.querySelector(".status").value;
+  const progress = progressOverride ?? Number(row.querySelector(".prog").value || 0);
+  const info = infoOverride ?? row.querySelector(".info").value;
+  const payload = {
+    task_id: task.task_id,
+    step_id: stepId,
+    report_seq: nextSeq(task.task_id, stepId),
+    status,
+    progress: Math.max(0, Math.min(1, progress)),
+    info: info || `${stepId} ${status}`,
+  };
+  send("task", "task_status", payload);
+  const badge = row.querySelector('[data-role="step-status"]');
+  if (badge) badge.textContent = status;
+}
+
+async function autoRunTask(task) {
+  if (state.autoRunning) return;
+  state.autoRunning = true;
+  try {
+    for (const step of taskSteps(task)) {
+      if (["success", "failed", "cancelled", "timeout"].includes(step.status)) continue;
+      const row = document.querySelector(`.task[data-task="${task.task_id}"] .step[data-step="${step.step_id}"]`);
+      if (!row) continue;
+      reportStep(task, row, "running", 0.2, "开始执行");
+      await sleep(500);
+      reportStep(task, row, "success", 1, "模拟执行完成");
+      await sleep(350);
+    }
+  } finally {
+    state.autoRunning = false;
+  }
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---------------- 消息处理 ----------------
+function onRobotMessage(event) {
+  let msg;
+  try { msg = JSON.parse(event.data); } catch { return; }
+  log("down", msg.type, msg);
+  const data = msg.data || {};
+  const kind = msg.kind;
+  const type = msg.type;
+
+  if (kind === "system" && type === "hello_ack") {
+    state.sessionId = data.session_id;
+    $("sessionInfo").textContent = `session ${data.session_id} · ${data.robot_type} · profile ${data.profile_version}`;
+    setConn(true, "在线");
+    startTimers();
+    sendState();
+    sendHealth();
+    loadHistory();
+    return;
+  }
+  if (kind === "system" && type === "error") {
+    addBubble("bot", `[云端错误] ${data.code}: ${data.message || ""}`, "system");
+    if (data.code === "AUTH_FAILED") disconnect();
+    return;
+  }
+  if (kind === "system" && type === "heartbeat_ack") {
+    $("lastHeartbeat").textContent = fmtTime();
+    return;
+  }
+  if (kind === "chat") {
+    if (type === "chat_delta") onChatDelta(data, msg.turn_id);
+    else if (type === "chat_end") onChatEnd(data, msg.turn_id);
+    return;
+  }
+  if (kind === "task" && type === "task") {
+    updateTask(data);
+    if ($("autoAck").checked) {
+      send("task", "task_ack", { task_id: data.task_id, result: "ok" });
+    }
+    return;
+  }
+  if (kind === "control" && type === "task_control") {
+    send("control", "task_control_ack", { task_id: data.task_id, action: data.action, result: "ok" });
+    log("obs", "control", data);
+    return;
+  }
+  if (kind === "state" && type === "state_sync") {
+    log("obs", "state_sync", data);
+    if (data.active_task) updateTask(data.active_task);
+    return;
+  }
+}
+
+// ---------------- 上报 ----------------
+function sendState() {
+  const data = {
+    pose: {
+      x: Number($("stX").value || 0),
+      y: Number($("stY").value || 0),
+      yaw: Number($("stYaw").value || 0),
+    },
+    battery: Number($("hpBattery").value || 0),
+    state: $("stState").value,
+  };
+  send("state", "robot_state", data);
+  $("lastState").textContent = `${data.state} · (${data.pose.x}, ${data.pose.y})`;
+}
+
+function sendHealth() {
+  const compStatus = $("hpCompStatus").value;
+  const detail = $("hpCompDetail").value.trim();
+  const errCode = $("hpErrCode").value.trim();
+  const errors = errCode ? [{ code: errCode, message: $("hpErrMsg").value.trim() }] : [];
+  const data = {
+    reported_at: now(),
+    battery: {
+      percent: Number($("hpBattery").value || 0),
+      charging: $("hpCharging").value === "true",
+      voltage: Number($("hpVoltage").value || 0),
+    },
+    health: $("hpHealth").value,
+    components: [{ name: $("hpCompName").value.trim() || "lidar", status: compStatus, detail }],
+    resources: {
+      disk_free_mb: Number($("hpDisk").value || 0),
+      cpu_temp_c: Number($("hpTemp").value || 0),
+    },
+    errors,
+  };
+  send("state", "robot_health", data);
+  $("lastHealth").textContent = `${data.battery.percent}% / ${data.health}${errors.length ? " / 故障 " + errors.length : ""}`;
+}
+
+// ---------------- 定时器 ----------------
+function startTimers() {
+  stopTimers();
+  if ($("autoHeartbeat").checked) {
+    state.heartbeatTimer = setInterval(() => {
+      send("system", "heartbeat", { ts: now() });
+    }, 15000);
+  }
+  if ($("autoState").checked) {
+    state.stateTimer = setInterval(sendState, 5000);
+  }
+  if ($("autoHealth").checked) {
+    const secs = Math.max(5, Number($("healthInterval").value || 60));
+    state.healthTimer = setInterval(sendHealth, secs * 1000);
+  }
+}
+
+function stopTimers() {
+  [state.heartbeatTimer, state.stateTimer, state.healthTimer].forEach((t) => t && clearInterval(t));
+  state.heartbeatTimer = state.stateTimer = state.healthTimer = null;
+}
+
+// ---------------- 连接管理 ----------------
+function connect() {
+  disconnect();
+  $("wsUrl").value = robotUrl();
+  setConn(false, "连接中…");
+  let ws;
+  try {
+    ws = new WebSocket(robotUrl());
+  } catch (err) {
+    addBubble("bot", `[连接失败] ${err}`, "system");
+    setConn(false, "未连接");
+    return;
+  }
+  state.robotWs = ws;
+  ws.onopen = () => {
+    send("system", "hello", {
+      robot_id: $("robotId").value.trim(),
+      robot_type: $("robotType").value.trim(),
+      user_id: $("userId").value.trim(),
+      token: $("robotToken").value.trim(),
+      client_version: "web-sim-1.0",
+    });
+  };
+  ws.onmessage = onRobotMessage;
+  ws.onclose = (event) => {
+    stopTimers();
+    setConn(false, event.code === 4401 ? "鉴权失败" : "已断开");
+    $("sessionInfo").textContent = "session -";
+    if (event.code === 4401) addBubble("bot", "[鉴权失败] 检查 ROBOT_TOKEN", "system");
+  };
+  ws.onerror = () => log("obs", "ws_error", "机器人连接异常");
+  connectObserver();
+}
+
+function disconnect() {
+  stopTimers();
+  if (state.obsWs) { try { state.obsWs.close(); } catch {} state.obsWs = null; }
+  if (state.robotWs) { try { state.robotWs.close(); } catch {} state.robotWs = null; }
+  state.sessionId = null;
+  state.chatTurns.clear();
+  setConn(false, "未连接");
+}
+
+$("connectBtn").onclick = connect;
+$("disconnectBtn").onclick = disconnect;
+
+$("sendBtn").onclick = () => {
+  const text = $("chatInput").value.trim();
+  if (!text) return;
+  addBubble("user", text, "本地输入");
+  $("chatInput").value = "";
+  const data = { query: text };
+  if (state.sessionId) data.session_id = state.sessionId;
+  send("chat", "chat", data);
+};
+$("chatInput").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("sendBtn").click(); }
+});
+$("sendHealthBtn").onclick = sendHealth;
+$("sendStateBtn").onclick = sendState;
+$("clearLog").onclick = () => { $("log").innerHTML = ""; };
+$("refreshHistory").onclick = loadHistory;
+["autoHeartbeat", "autoState", "autoHealth"].forEach((id) => {
+  $(id).addEventListener("change", () => { if (state.connected) startTimers(); });
+});
+$("healthInterval").addEventListener("change", () => { if (state.connected) startTimers(); });
+$("autoClear").addEventListener("change", () => {
+  state.tasks.forEach((task) => {
+    if (task.removeTimer) {
+      clearTimeout(task.removeTimer);
+      task.removeTimer = null;
+    }
+  });
+  if ($("autoClear").checked) {
+    state.tasks.forEach((task) => scheduleRemove(task));
+  }
+});
+
+// 初始化地址与本地记忆
+const saved = JSON.parse(localStorage.getItem("robotSim") || "{}");
+["robotId", "robotType", "userId", "robotToken", "adminToken"].forEach((id) => {
+  if (saved[id]) $(id).value = saved[id];
+  $(id).addEventListener("change", () => {
+    const current = JSON.parse(localStorage.getItem("robotSim") || "{}");
+    current[id] = $(id).value;
+    localStorage.setItem("robotSim", JSON.stringify(current));
+  });
+});
+$("wsUrl").value = robotUrl();
+setConn(false, "未连接");
+</script>
+</body>
+</html>

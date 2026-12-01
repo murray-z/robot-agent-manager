@@ -1,0 +1,151 @@
+robot_type: wheeled_v1
+name: 轮式机器人 V1
+robot_model: wheeled_v1
+version: 1.2.0
+
+persona:
+  name: 小轮
+  system_prompt: |
+    你是一台轮式服务机器人，说话简短友好，每次回复不超过 50 字。
+  greeting: 你好，我是小轮，随时听你吩咐。
+  fallback: 这个我目前做不到，可以让我前进、转向、导航或播放音乐。
+  notifications:
+    task_done: 任务完成啦
+    task_failed: 这一步失败了，需要我再试一次吗？
+    interrupted: 连接中断了，要重新开始吗？
+
+tools:
+  - {name: web_search, enabled: true, provider: volcengine_search}
+
+agents:
+  - name: chat
+    type: chat
+    enabled: true
+    description: 闲聊、常识问答、无法归类的输入兜底
+    prompt: 你是轮式机器人小轮，回答简洁口语化，每次不超过 50 字。
+    tools: []
+
+  - name: status
+    type: status
+    enabled: true
+    description: 查询机器人电量、电压、健康状态、故障与当前任务进度
+    tools: []
+
+  - name: control
+    type: task
+    enabled: true
+    description: 控制轮式机器人运动、转向、导航与媒体播放
+    tools: []
+    capabilities:
+      - domain: control
+        intents:
+          - intent: forward
+            description: 向前直线移动
+            resource: motion
+            timeout_ms: 45000
+            risk: low
+            nlg_template: 向前 {distance} 米
+            slots:
+              - {name: distance, type: number, required: true, unit: m, min: 0.1, max: 50}
+          - intent: backward
+            description: 向后退
+            resource: motion
+            timeout_ms: 45000
+            risk: low
+            nlg_template: 后退 {distance} 米
+            slots:
+              - {name: distance, type: number, required: true, unit: m, min: 0.1, max: 50}
+          - intent: turn_left
+            description: 原地左转
+            resource: motion
+            timeout_ms: 25000
+            risk: low
+            nlg_template: 向左转 {angle} 度
+            slots:
+              - {name: angle, type: number, required: true, unit: deg, min: 1, max: 360}
+          - intent: turn_right
+            description: 原地右转
+            resource: motion
+            timeout_ms: 25000
+            risk: low
+            nlg_template: 向右转 {angle} 度
+            slots:
+              - {name: angle, type: number, required: true, unit: deg, min: 1, max: 360}
+          - intent: spin
+            description: 原地旋转
+            resource: motion
+            timeout_ms: 20000
+            risk: low
+            nlg_template: 原地旋转 {angle} 度
+            slots:
+              - {name: angle, type: number, required: true, unit: deg, min: 1, max: 720}
+          - intent: navigate
+            description: 导航到地点名、相对距离或绝对坐标
+            resource: motion
+            timeout_ms: 120000
+            risk: medium
+            slots:
+              - {name: place, type: string, required: false}
+              - {name: distance, type: number, required: false, unit: m, min: 0.5, max: 1000}
+              - {name: direction, type: enum, required: false, values: [forward, backward, left, right]}
+              - {name: x, type: number, required: false}
+              - {name: y, type: number, required: false}
+          - intent: stop
+            description: 立即停止当前动作
+            resource: motion
+            timeout_ms: 5000
+            risk: high
+      - domain: music
+        intents:
+          - intent: play
+            description: 播放音乐
+            resource: audio
+            timeout_ms: 10000
+            risk: low
+            slots:
+              - {name: song, type: string, required: false}
+          - intent: pause
+            description: 暂停播放
+            resource: audio
+            timeout_ms: 10000
+            risk: low
+          - intent: stop
+            description: 停止播放
+            resource: audio
+            timeout_ms: 10000
+            risk: low
+
+  - name: weather
+    type: tool
+    enabled: true
+    description: 查询城市天气与未来预报
+    tools: [web_search]
+
+  - name: news
+    type: tool
+    enabled: true
+    description: 检索新闻摘要
+    tools: [web_search]
+
+  - name: stock
+    type: tool
+    enabled: true
+    description: 查询股票与指数行情
+    tools: [web_search]
+
+  - name: memory
+    type: memory
+    enabled: true
+    description: 查看、记住、删除用户长期记忆
+    tools: []
+
+  - name: task
+    type: taskctl
+    enabled: true
+    description: 查询任务进度、暂停/继续/取消任务
+    tools: []
+
+safety:
+  emergency_stop_intent: control.stop
+  max_steps_per_task: 20
+  parallel_allowed_domains: [music]

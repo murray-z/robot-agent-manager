@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>机器人云端大脑 · 调试台</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #263041;
+    --text: #d7dde6;
+    --muted: #8b98a8;
+    --accent: #4c8dff;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --err: #f85149;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 13px/1.5 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    border-bottom: 1px solid var(--border); background: #10151c; position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  input, button, textarea, select { background: #0f141b; color: var(--text);
+    border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: inherit; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .layout { display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; padding: 12px; }
+  .col { display: flex; flex-direction: column; gap: 12px; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .panel h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600;
+    display: flex; align-items: center; gap: 8px; }
+  .panel h2 .spacer { flex: 1; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px;
+    border: 1px solid var(--border); color: var(--muted); }
+  .badge.ok { color: var(--ok); border-color: #1f4526; }
+  .badge.err { color: var(--err); border-color: #5a2320; }
+  .badge.warn { color: var(--warn); border-color: #4d3a12; }
+  .chat-log { height: 340px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 92%; padding: 7px 10px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: #1b3a6b; }
+  .msg.bot { align-self: flex-start; background: #1d2530; }
+  .msg .meta { font-size: 10px; color: var(--muted); margin-top: 4px; }
+  .chat-input { display: flex; gap: 8px; margin-top: 8px; }
+  .chat-input textarea { flex: 1; height: 42px; resize: none; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 4px 8px; font-size: 12px; }
+  .kv .k { color: var(--muted); }
+  .list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+  .card { border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font-size: 12px; background: #121820; }
+  .card .row1 { display: flex; gap: 8px; align-items: center; }
+  .card .row1 .id { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: var(--accent); }
+  .card .steps { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 5px; }
+  .step { border: 1px solid var(--border); border-radius: 6px; padding: 1px 6px; font-size: 11px; color: var(--muted); }
+  .step.running { color: var(--accent); border-color: #2b4a7d; }
+  .step.success { color: var(--ok); border-color: #1f4526; }
+  .step.failed, .step.timeout { color: var(--err); border-color: #5a2320; }
+  .muted { color: var(--muted); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .err-text { color: var(--err); font-size: 12px; white-space: pre-wrap; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>机器人云端大脑 · 调试台</h1>
+  <span id="wsBadge" class="badge">observer 未连接</span>
+  <div class="spacer"></div>
+  <input id="token" type="password" placeholder="ADMIN_TOKEN" style="width: 180px" />
+  <button id="saveToken">保存</button>
+  <button id="refresh" class="primary">刷新</button>
+  <a href="/simulator" target="_blank" style="color: var(--accent); text-decoration: none;">模拟端</a>
+</header>
+
+<div class="layout">
+  <div class="col">
+    <div class="panel">
+      <h2>连接状态 <span class="spacer"></span><span id="statusTime" class="muted"></span></h2>
+      <div id="statusBox" class="kv"></div>
+    </div>
+
+    <div class="panel">
+      <h2>对话调试 <span class="spacer"></span><span id="chatRobot" class="muted"></span></h2>
+      <div id="chatLog" class="chat-log"></div>
+      <div class="chat-input">
+        <textarea id="chatText" placeholder="输入用户 query，例如：前进10米，左转90度，后退5米"></textarea>
+        <button id="sendChat" class="primary">发送</button>
+      </div>
+      <div class="muted" id="chatHint" style="margin-top:6px"></div>
+    </div>
+
+    <div class="panel">
+      <h2>任务 <span class="spacer"></span><span class="muted">最近 20 条</span></h2>
+      <div id="taskList" class="list"></div>
+    </div>
+  </div>
+
+  <div class="col">
+    <div class="panel">
+      <h2>能力配置 <span class="spacer"></span><button id="reloadAll">重载</button></h2>
+      <div id="profileList" class="list"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Agent 状态 <span class="spacer"></span><span id="agentType" class="muted"></span></h2>
+      <div id="agentList" class="list"></div>
+    </div>
+
+    <div class="panel">
+      <h2>长期记忆 <span class="spacer"></span><button id="clearMemories">清空</button></h2>
+      <div id="memoryList" class="list"></div>
+    </div>
+
+    <div class="panel">
+      <h2>事件日志 <span class="spacer"></span><span class="muted">observer WS</span></h2>
+      <div id="eventLog" class="list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = { token: localStorage.getItem("admin_token") || "", observer: null, tasks: [], chat: [], profiles: [] };
+$("token").value = state.token;
+
+function headers() { return { "Content-Type": "application/json", "X-Admin-Token": state.token }; }
+
+async function api(path, options = {}) {
+  const resp = await fetch(path, { ...options, headers: { ...headers(), ...(options.headers || {}) } });
+  const text = await resp.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (!resp.ok) throw new Error(typeof data === "object" ? JSON.stringify(data) : String(data));
+  return data;
+}
+
+function setBadge(el, text, cls) { el.textContent = text; el.className = "badge " + (cls || ""); }
+
+function logEvent(name, data) {
+  const div = document.createElement("div");
+  div.className = "card";
+  div.textContent = `[${new Date().toLocaleTimeString()}] ${name} ${JSON.stringify(data).slice(0, 220)}`;
+  $("eventLog").prepend(div);
+  while ($("eventLog").children.length > 40) $("eventLog").lastChild.remove();
+}
+
+function renderStatus(data) {
+  const conns = (data.connections && data.connections.online) || [];
+  const rows = [];
+  rows.push(`<div class="k">在线机器人</div><div>${conns.length}</div>`);
+  conns.forEach((c) => {
+    rows.push(`<div class="k">${c.robot_id}</div><div>type=${c.robot_type} · profile=${c.profile_version}(${c.profile_source}) · session=${c.session_id || "-"}</div>`);
+    rows.push(`<div class="k">电量/状态</div><div>${(c.robot_state && c.robot_state.battery) ?? "-"}% · ${(c.robot_state && c.robot_state.state) || "-"}</div>`);
+  });
+  rows.push(`<div class="k">任务</div><div>总计 ${data.counts.tasks} / 活动 ${data.counts.active_tasks}</div>`);
+  rows.push(`<div class="k">记忆</div><div>${data.counts.memories} 条 · ${data.vector_backend}</div>`);
+  const errs = Object.entries(data.profile_errors || {});
+  if (errs.length) rows.push(`<div class="k">配置错误</div><div class="err-text">${errs.map(([k, v]) => k + ": " + v).join("<br/>")}</div>`);
+  $("statusBox").innerHTML = rows.join("");
+  $("statusTime").textContent = new Date().toLocaleTimeString();
+}
+
+function renderChat() {
+  $("chatLog").innerHTML = state.chat.map((m) => {
+    const cls = m.role === "user" ? "user" : "bot";
+    return `<div class="msg ${cls}">${escapeHtml(m.content)}<div class="meta">${m.role}${m.agent ? " · " + m.agent : ""}${m.interrupted ? " · interrupted" : ""}</div></div>`;
+  }).join("");
+  $("chatLog").scrollTop = $("chatLog").scrollHeight;
+}
+
+function escapeHtml(text) {
+  return String(text || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function renderTasks(items) {
+  $("taskList").innerHTML = items.map((t) => {
+    const badge = t.status === "success" ? "ok" : (t.status === "failed" || t.status === "timeout") ? "err" : (t.status === "running" ? "" : "warn");
+    const steps = (t.steps || []).map((s) => `<span class="step ${s.status}">${s.seq}.${s.domain}.${s.intent} ${s.status}</span>`).join("");
+    return `<div class="card">
+      <div class="row1"><span class="id">${t.task_id}</span><span class="badge ${badge}">${t.status}</span><span class="muted">${t.mode}</span><span class="muted">${t.agent || ""}</span></div>
+      <div class="steps">${steps}</div>
+      ${t.error ? `<div class="err-text">${escapeHtml(t.error)}</div>` : ""}
+    </div>`;
+  }).join("") || `<div class="muted">暂无任务</div>`;
+}
+
+function renderProfiles(items, errors) {
+  $("profileList").innerHTML = items.map((p) => `
+    <div class="card">
+      <div class="row1"><span class="id">${p.robot_type}</span><span class="muted">v${p.version || "-"}</span>
+        <span class="spacer" style="flex:1"></span>
+        <button data-reload="${p.robot_type}">重载</button></div>
+      <div class="muted">${(p.agents || []).join(" / ") || "-"}</div>
+      ${p.error ? `<div class="err-text">${escapeHtml(p.error)}</div>` : ""}
+    </div>`).join("");
+  $("profileList").querySelectorAll("button[data-reload]").forEach((btn) => {
+    btn.onclick = async () => {
+      try { await api(`/admin/profiles/${btn.dataset.reload}/reload`, { method: "POST" }); await loadAll(); }
+      catch (e) { logEvent("reload_failed", { error: String(e) }); }
+    };
+  });
+}
+
+function renderAgents(data) {
+  $("agentType").textContent = data.robot_type ? `${data.robot_type} v${data.version}` : "";
+  const list = (data.agents || []).map((a) => `
+    <div class="card">
+      <div class="row1"><span class="id">${a.name}</span><span class="badge">${a.type}</span><span class="muted">tools: ${(a.tools || []).join(",") || "-"}</span></div>
+      <div class="muted">${escapeHtml(a.description || "")}</div>
+      <div class="muted">${(a.capabilities || []).join(" · ")}</div>
+    </div>`).join("");
+  const runs = (data.recent_runs || []).slice(0, 6).map((r) => `
+    <div class="card">
+      <div class="row1"><span class="id">${r.agent}</span><span class="badge ${r.status === "ok" ? "ok" : "err"}">${r.status}</span>
+      <span class="muted">${r.latency_ms}ms · ${r.output_kind}</span></div>
+      <div class="muted">${escapeHtml(r.input_digest || "")}</div>
+    </div>`).join("");
+  $("agentList").innerHTML = list + (runs ? `<div class="muted" style="margin-top:6px">最近调用</div>` + runs : "");
+}
+
+function renderMemories(data) {
+  $("memoryList").innerHTML = (data.items || []).map((m) => `
+    <div class="card">
+      <div class="row1"><span class="badge">${m.type}</span><span class="muted">${m.key || ""}</span>
+        <span style="flex:1"></span><button data-del="${m.memory_id}">删除</button></div>
+      <div>${escapeHtml(m.content)}</div>
+    </div>`).join("") || `<div class="muted">暂无记忆</div>`;
+  $("memoryList").querySelectorAll("button[data-del]").forEach((btn) => {
+    btn.onclick = async () => { await api(`/memories/${btn.dataset.del}`, { method: "DELETE" }); await loadAll(); };
+  });
+}
+
+async function loadAll() {
+  if (!state.token) { $("chatHint").textContent = "请先填写 ADMIN_TOKEN"; return; }
+  try {
+    const status = await api("/status");
+    renderStatus(status);
+    const onlineId = (status.connections.online[0] || {}).robot_id;
+    $("chatRobot").textContent = onlineId ? `目标机器人：${onlineId}` : "无在线机器人";
+    const tasks = await api("/tasks?limit=20" + (onlineId ? `&robot_id=${onlineId}` : ""));
+    state.tasks = tasks.items || [];
+    renderTasks(state.tasks);
+    const profiles = await api("/admin/profiles");
+    state.profiles = profiles.items || [];
+    renderProfiles(state.profiles, profiles.errors);
+    const agents = await api("/admin/agents" + (onlineId ? `?robot_id=${onlineId}` : ""));
+    renderAgents(agents);
+    const memories = await api("/memories");
+    renderMemories(memories);
+    $("chatHint").textContent = "";
+  } catch (e) {
+    setBadge($("wsBadge"), "接口错误", "err");
+    $("chatHint").textContent = String(e);
+  }
+}
+
+function connectObserver() {
+  if (!state.token) return;
+  if (state.observer) { try { state.observer.close(); } catch (e) {} }
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws/observer?token=${encodeURIComponent(state.token)}`);
+  state.observer = ws;
+  ws.onopen = () => setBadge($("wsBadge"), "observer 已连接", "ok");
+  ws.onclose = () => { setBadge($("wsBadge"), "observer 断开", "err"); setTimeout(connectObserver, 3000); };
+  ws.onerror = () => setBadge($("wsBadge"), "observer 异常", "err");
+  ws.onmessage = (event) => {
+    let msg;
+    try { msg = JSON.parse(event.data); } catch (e) { return; }
+    const { event: name, data } = msg;
+    if (name === "ping" || name === "snapshot") { if (name === "snapshot") loadAll(); return; }
+    if (name === "chat_delta") {
+      const key = data.message_id;
+      let item = state.chat.find((m) => m.local_id === key);
+      if (!item) { item = { local_id: key, role: "assistant", content: "", agent: "" }; state.chat.push(item); }
+      item.content += data.delta || "";
+      renderChat();
+      return;
+    }
+    if (name === "chat_end") {
+      const item = state.chat.find((m) => m.local_id === data.message_id);
+      if (item) { item.content = data.content || item.content; item.interrupted = data.interrupted; }
+      renderChat();
+      return;
+    }
+    if (name === "user_message") {
+      state.chat.push({ role: "user", content: data.content });
+      renderChat();
+      return;
+    }
+    if (name === "tool_call") {
+      state.chat.push({ role: "tool", content: `调用 ${data.name} ${JSON.stringify(data.arguments || {})}` });
+      renderChat();
+      return;
+    }
+    if (name === "tool_result") {
+      state.chat.push({ role: "tool", content: `工具返回：${data.message || ""} ${data.task_id || ""}` });
+      renderChat();
+      return;
+    }
+    if (name === "robot_event") {
+      state.chat.push({ role: "event", content: data.content || "" });
+      renderChat();
+      return;
+    }
+    if (name === "task_update") { loadAll(); return; }
+    if (name === "agent_run") { logEvent(name, { agent: data.agent, kind: data.output_kind, status: data.status, ms: data.latency_ms }); return; }
+    if (name === "robot_online" || name === "robot_offline" || name === "profile_change") { logEvent(name, data); loadAll(); return; }
+    logEvent(name, data);
+  };
+}
+
+$("saveToken").onclick = () => {
+  state.token = $("token").value.trim();
+  localStorage.setItem("admin_token", state.token);
+  connectObserver();
+  loadAll();
+};
+
+$("refresh").onclick = loadAll;
+
+$("sendChat").onclick = async () => {
+  const query = $("chatText").value.trim();
+  if (!query) return;
+  try {
+    await api("/debug/chat", { method: "POST", body: JSON.stringify({ query }) });
+    $("chatText").value = "";
+    $("chatHint").textContent = "已注入 query";
+  } catch (e) {
+    $("chatHint").textContent = String(e);
+  }
+};
+
+$("chatText").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("sendChat").click(); }
+});
+
+$("reloadAll").onclick = async () => {
+  for (const p of state.profiles) {
+    try { await api(`/admin/profiles/${p.robot_type}/reload`, { method: "POST" }); } catch (e) { logEvent("reload_failed", { robot_type: p.robot_type, error: String(e) }); }
+  }
+  await loadAll();
+};
+
+$("clearMemories").onclick = async () => {
+  if (!confirm("确认清空全部长期记忆？")) return;
+  await api("/memories", { method: "DELETE" });
+  await loadAll();
+};
+
+if (state.token) { connectObserver(); loadAll(); }
+setInterval(() => { if (state.token) loadAll(); }, 8000);
+</script>
+</body>
+</html>
